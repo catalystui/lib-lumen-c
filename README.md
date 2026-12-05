@@ -57,7 +57,7 @@ Preset availability depends on the host and installed toolchain; it does not est
 
 ## Core Dependency
 
-CMake reuses the parent project's `Catalyst::catalyst` target if available. Otherwise it fetches Core at `v1.0.0-beta.5` by default. Set `CATALYST_CORE_REVISION` to select a different source revision.
+CMake reuses the parent project's `Catalyst::catalyst` target if available. Otherwise it fetches Core at `v1.0.0-beta.6` by default. Set `CATALYST_CORE_REVISION` to select a different source revision.
 
 To use a compatible installed Core package instead, configure with `-DCATALYST_LUMEN_USE_INSTALLED_CORE=ON` and set `CMAKE_PREFIX_PATH` to the installation prefix.
 
