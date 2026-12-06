@@ -63,6 +63,11 @@ typedef struct LUMGLLIB_RENDERER {
     CATALYST_ULONG samples[LUMGLLIB_SAMPLE_COUNT];
     CATALYST_NUINT sample_count;
     CATALYST_NUINT next_sample;
+#if CATALYST_SUPPORTS_DOUBLE
+    CATALYST_BOOL average_timing_enabled;
+    CATALYST_BYTE average_frame_count;
+    CATALYST_DOUBLE average_ticks;
+#endif
 } LUMGLLIB_RENDERER;
 
 /** Initialize a renderer with an optional surface supplied by the caller. */
@@ -91,6 +96,14 @@ CATALYST_RESULT lumgl_renderer_set_target_fps(LUMGLLIB_RENDERER* renderer, CATAL
 
 /** Return the measured frame rate over recent presented frame intervals, or zero if unavailable. */
 CATALYST_UINT lumgl_renderer_get_measured_fps(const LUMGLLIB_RENDERER* renderer);
+
+#if CATALYST_SUPPORTS_DOUBLE
+/** Enable or disable exponentially smoothed presentation timing on the render thread. */
+void lumgl_renderer_set_average_timing(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled);
+
+/** Write the smoothed presentation interval in ticks and its frequency, or two zeroes before a timed interval. */
+void lumgl_renderer_get_average_timing(const LUMGLLIB_RENDERER* renderer, CATALYST_DOUBLE* average_ticks, CATALYST_ULONG* frequency);
+#endif
 
 /** Clear, draw, and present one frame if the current surface and cadence permit. */
 CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color);

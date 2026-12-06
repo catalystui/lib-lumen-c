@@ -41,11 +41,21 @@ static ULONG tick_interval(ULONG frequency, UINT fps) {
     return ticks;
 }
 
+#if CATALYST_SUPPORTS_DOUBLE
+static void reset_average_timing(OPENGL_RENDERER* renderer) {
+    renderer->average_frame_count = 0;
+    renderer->average_ticks = (DOUBLE) 0;
+}
+#endif
+
 static void record_frame(OPENGL_RENDERER* renderer, ULONG tick, ULONG frequency) {
     if (renderer->tick_frequency != frequency || tick < renderer->last_tick) {
         renderer->sample_count = 0;
         renderer->next_sample = 0;
         renderer->elapsed_ticks = 0;
+#if CATALYST_SUPPORTS_DOUBLE
+        reset_average_timing(renderer);
+#endif
     } else {
         renderer->elapsed_ticks = tick - renderer->last_tick;
         renderer->samples[renderer->next_sample] = renderer->elapsed_ticks;
@@ -53,6 +63,21 @@ static void record_frame(OPENGL_RENDERER* renderer, ULONG tick, ULONG frequency)
         if (renderer->next_sample == LUMGLLIB_SAMPLE_COUNT) renderer->next_sample = 0;
         if (renderer->sample_count < LUMGLLIB_SAMPLE_COUNT) ++renderer->sample_count;
     }
+#if CATALYST_SUPPORTS_DOUBLE
+    if (renderer->average_timing_enabled) {
+        if (renderer->average_frame_count == 0) {
+            renderer->average_frame_count = 1;
+        } else {
+            const DOUBLE interval = (DOUBLE) renderer->elapsed_ticks;
+            if (renderer->average_ticks <= (DOUBLE) 0) {
+                renderer->average_ticks = interval;
+            } else {
+                renderer->average_ticks = (DOUBLE) 0.9 * renderer->average_ticks + (DOUBLE) 0.1 * interval;
+            }
+            renderer->average_frame_count = 2;
+        }
+    }
+#endif
     renderer->last_tick = tick;
     renderer->tick_frequency = frequency;
 }
@@ -68,6 +93,9 @@ static void reset_surface_state(OPENGL_RENDERER* renderer) {
     renderer->wait_ticks = 0;
     renderer->sample_count = 0;
     renderer->next_sample = 0;
+#if CATALYST_SUPPORTS_DOUBLE
+    reset_average_timing(renderer);
+#endif
 }
 
 void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface, const LUMGLLIB_CALLBACKS* callbacks) {
@@ -78,6 +106,9 @@ void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* su
     renderer->target_fps = 0;
     renderer->vsync_requested = FALSE;
     renderer->vsync_enabled = FALSE;
+#if CATALYST_SUPPORTS_DOUBLE
+    renderer->average_timing_enabled = FALSE;
+#endif
     reset_surface_state(renderer);
 }
 
@@ -188,6 +219,24 @@ CATALYST_UINT lumgl_renderer_get_measured_fps(const LUMGLLIB_RENDERER* renderer)
     const ULONG fps = renderer->tick_frequency / average;
     return fps <= (ULONG) CATALYST_UINT_MAX ? (UINT) fps : CATALYST_UINT_MAX;
 }
+
+#if CATALYST_SUPPORTS_DOUBLE
+void lumgl_renderer_set_average_timing(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled) {
+    if (renderer->average_timing_enabled == enabled) return;
+    renderer->average_timing_enabled = enabled;
+    reset_average_timing(renderer);
+}
+
+void lumgl_renderer_get_average_timing(const LUMGLLIB_RENDERER* renderer, CATALYST_DOUBLE* average_ticks, CATALYST_ULONG* frequency) {
+    if (renderer->average_frame_count == 2) {
+        *average_ticks = renderer->average_ticks;
+        *frequency = renderer->tick_frequency;
+    } else {
+        *average_ticks = (DOUBLE) 0;
+        *frequency = 0;
+    }
+}
+#endif
 
 static RESULT frame(OPENGL_RENDERER* renderer, RENDER_PIXEL color, BOOL paced, BOOL draw_layers, BOOL depth, CONTEXT_CODE context) {
     renderer->wait_ticks = 0;

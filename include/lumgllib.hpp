@@ -70,6 +70,18 @@ inline UINT gl_renderer_get_measured_fps(const OPENGL_RENDERER* renderer) {
     return ::lumgl_renderer_get_measured_fps(renderer);
 }
 
+#if CATALYST_SUPPORTS_DOUBLE
+/** Enable or disable exponentially smoothed presentation timing on the render thread. */
+inline void gl_renderer_set_average_timing(OPENGL_RENDERER* renderer, BOOL enabled) {
+    ::lumgl_renderer_set_average_timing(renderer, enabled);
+}
+
+/** Write the smoothed presentation interval in ticks and its frequency, or two zeroes before a timed interval. */
+inline void gl_renderer_get_average_timing(const OPENGL_RENDERER* renderer, DOUBLE* average_ticks, ULONG* frequency) {
+    ::lumgl_renderer_get_average_timing(renderer, average_ticks, frequency);
+}
+#endif
+
 /** Clear, draw, and present one frame if the current surface and cadence permit. */
 inline RESULT gl_renderer_step(OPENGL_RENDERER* renderer, RENDER_PIXEL color) {
     return ::lumgl_renderer_step(renderer, color);

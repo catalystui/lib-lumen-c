@@ -18,7 +18,7 @@ Native GL error details are 1 (invalid enum), 2 (invalid value), 3 (invalid oper
 
 - **Macros:** [`LUMGLLIB_AVAILABLE`](#lumgllib_available), [`LUMGLLIB_SAMPLE_COUNT`](#lumgllib_sample_count)
 - **Types:** [`LUMGLLIB_SURFACE`](#lumgllib_surface), [`LUMGLLIB_FRAME_CALLBACK`](#lumgllib_frame_callback), [`LUMGLLIB_LAYER`](#lumgllib_layer), [`LUMGLLIB_LAYER_ERROR`](#lumgllib_layer_error), [`LUMGLLIB_CALLBACKS`](#lumgllib_callbacks), [`LUMGLLIB_RENDERER`](#lumgllib_renderer)
-- **Functions:** [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_set_surface`](#lumgl_renderer_set_surface), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_step`](#lumgl_renderer_step), [`lumgl_renderer_render`](#lumgl_renderer_render), [`lumgl_renderer_clear`](#lumgl_renderer_clear)
+- **Functions:** [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_set_surface`](#lumgl_renderer_set_surface), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_set_average_timing`](#lumgl_renderer_set_average_timing), [`lumgl_renderer_get_average_timing`](#lumgl_renderer_get_average_timing), [`lumgl_renderer_step`](#lumgl_renderer_step), [`lumgl_renderer_render`](#lumgl_renderer_render), [`lumgl_renderer_clear`](#lumgl_renderer_clear)
 
 ## Macros
 
@@ -130,7 +130,8 @@ A non-owning, caller-stored renderer. Do not modify its public state directly af
 `last_tick`, `tick_frequency`: Most recent timed frame's start and clock frequency, or zero frequency before any timed frame.\
 `elapsed_ticks`: Most recent interval between successful frame starts, or zero before a usable interval.\
 `wait_ticks`: Remaining timer ticks on a pacing no-op; zero otherwise.\
-`samples`, `sample_count`, `next_sample`: Fixed-size interval history and ring state used for measured rate.
+`samples`, `sample_count`, `next_sample`: Fixed-size interval history and ring state used for measured rate.\
+`average_timing_enabled`, `average_frame_count`, `average_ticks`: Optional timing switch, count capped at two timed presentations, and smoothed tick interval.
 
 ```c
 typedef struct LUMGLLIB_RENDERER {
@@ -155,6 +156,11 @@ typedef struct LUMGLLIB_RENDERER {
     CATALYST_ULONG samples[LUMGLLIB_SAMPLE_COUNT];
     CATALYST_NUINT sample_count;
     CATALYST_NUINT next_sample;
+#if CATALYST_SUPPORTS_DOUBLE
+    CATALYST_BOOL average_timing_enabled;
+    CATALYST_BYTE average_frame_count;
+    CATALYST_DOUBLE average_ticks;
+#endif
 } LUMGLLIB_RENDERER;
 ```
 
@@ -351,6 +357,39 @@ Estimate frame cadence from up to 24 intervals among successfully presented fram
 `renderer`: Readable initialized renderer.
 
 **C++:** `gl_renderer_get_measured_fps`.
+
+### lumgl_renderer_set_average_timing
+
+<span data-heading-badge="CATALYST_SUPPORTS_DOUBLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_DOUBLE to be 1"></span>
+
+```c
+void lumgl_renderer_set_average_timing(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled);
+```
+
+Enable or disable average interval timing on the owning render thread. Disabled at initialization. A change resets the average; setting the same value preserves it. It does not change the frame cap or the rolling FPS measurement. No extra clock reads are made.
+
+**Parameters:**\
+`renderer`: Initialized renderer on its owning render thread.\
+`enabled`: `CATALYST_TRUE` to measure average intervals; `CATALYST_FALSE` to stop and clear the average.
+
+**See Also:** [`lumgl_renderer_get_average_timing`](#lumgl_renderer_get_average_timing).
+
+### lumgl_renderer_get_average_timing
+
+<span data-heading-badge="CATALYST_SUPPORTS_DOUBLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_DOUBLE to be 1"></span>
+
+```c
+void lumgl_renderer_get_average_timing(const LUMGLLIB_RENDERER* renderer, CATALYST_DOUBLE* average_ticks, CATALYST_ULONG* frequency);
+```
+
+Write both outputs. A timed frame becomes eligible only after an exact successful presentation, and its timestamp is the frame start. The second timed presentation sets the first interval. Later intervals contribute 10% to the prior average, retaining 90% of it; a zero average instead takes the new interval directly. Timing starts fresh after replacing or detaching the surface, or after the next successful presentation with a changed frequency or a backward tick. Skipped frames and failed presentations are not samples. Idle time between presentations is included.
+
+**Parameters:**\
+`renderer`: Initialized renderer on its owning render thread.\
+`average_ticks`: Non-null output for the interval, in clock ticks, or zero when unavailable.\
+`frequency`: Non-null output for clock ticks per second; zero when disabled or before a usable interval, including on a surface with no clock. When positive, divide the interval by this frequency for seconds.
+
+**See Also:** [`lumgl_renderer_set_average_timing`](#lumgl_renderer_set_average_timing), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps).
 
 ### lumgl_renderer_step
 
