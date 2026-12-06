@@ -13,6 +13,12 @@ typedef ::LUMGLLIB_SURFACE OPENGL_SURFACE;
 /** Receives a frame's framebuffer size at an optional render stage. */
 typedef ::LUMGLLIB_FRAME_CALLBACK OPENGL_FRAME_CALLBACK;
 
+/** Binds a layer's draw operation to its borrowed context. */
+typedef ::LUMGLLIB_LAYER OPENGL_LAYER;
+
+/** Receives the original draw result for a failed layer, or a Lumen diagnostic for its GL error. */
+typedef ::LUMGLLIB_LAYER_ERROR OPENGL_LAYER_ERROR;
+
 /** Describes optional frame hooks and their borrowed context. */
 typedef ::LUMGLLIB_CALLBACKS OPENGL_CALLBACKS;
 
@@ -22,6 +28,26 @@ typedef ::LUMGLLIB_RENDERER OPENGL_RENDERER;
 /** Initialize a renderer bound to a surface supplied by the caller. */
 inline void gl_renderer_init(OPENGL_RENDERER* renderer, const OPENGL_SURFACE* surface, const OPENGL_CALLBACKS* callbacks) {
     ::lumgl_renderer_init(renderer, surface, callbacks);
+}
+
+/** Bind fresh caller-owned layer storage and an optional diagnostic callback. */
+inline void gl_renderer_reserve_layers(OPENGL_RENDERER* renderer, OPENGL_LAYER* storage, NUINT capacity, OPENGL_LAYER_ERROR on_error, void* error_context) {
+    ::lumgl_renderer_reserve_layers(renderer, storage, capacity, on_error, error_context);
+}
+
+/** Register a borrowed layer at the end of the rendering order. */
+inline RESULT gl_renderer_register_layer(OPENGL_RENDERER* renderer, const OPENGL_LAYER* layer) {
+    return ::lumgl_renderer_register_layer(renderer, layer);
+}
+
+/** Remove a matching layer without changing the order of the remaining layers. */
+inline BOOL gl_renderer_unregister_layer(OPENGL_RENDERER* renderer, const OPENGL_LAYER* layer) {
+    return ::lumgl_renderer_unregister_layer(renderer, layer);
+}
+
+/** Clear the current framebuffer using the borrowed RENDER_PIXEL supplied as context. */
+inline RESULT gl_layer_draw_clear_color(void* context, UINT width, UINT height) {
+    return ::lumgl_layer_draw_clear_color(context, width, height);
 }
 
 /** Request that the bound surface enable or disable vertical synchronization. */

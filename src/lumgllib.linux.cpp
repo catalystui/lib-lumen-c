@@ -11,13 +11,38 @@ static DETAIL_CODE gl_error_detail(GLenum error) {
         case GL_INVALID_OPERATION: return 3;
         case GL_OUT_OF_MEMORY: return 4;
         case GL_INVALID_FRAMEBUFFER_OPERATION: return 5;
+        #if defined(GL_CONTEXT_LOST)
+            case GL_CONTEXT_LOST: return 6;
+        #endif
         default: return 0;
     }
+}
+
+static BOOL gl_error_is_fatal(GLenum error) {
+    if (error == GL_OUT_OF_MEMORY) return TRUE;
+    #if defined(GL_CONTEXT_LOST)
+        if (error == GL_CONTEXT_LOST) return TRUE;
+    #endif
+    return FALSE;
 }
 
 static RESULT callback_result(CATALYST_RESULT value, CONTEXT_CODE context, OPERATION_CODE operation) {
     if (value.status == STATUS_CODE_ERROR_INVALID_ARGUMENT) return RESULT(STATUS_CODE_ERROR_DEPENDENCY_FAILURE, context, operation, value.status);
     return RESULT(value.status, context, operation, value.detail);
+}
+
+static void clear_color(RENDER_PIXEL color) {
+    const GLfloat scale = 255.0f;
+    glClearColor((GLfloat) color.red / scale, (GLfloat) color.green / scale, (GLfloat) color.blue / scale, (GLfloat) color.alpha / scale);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static NUINT find_layer(const OPENGL_RENDERER* renderer, const OPENGL_LAYER* layer) {
+    for (NUINT index = 0; index < renderer->layer_count; ++index) {
+        const OPENGL_LAYER* current = renderer->layers + index;
+        if (current->draw == layer->draw && current->context == layer->context) return index;
+    }
+    return renderer->layer_count;
 }
 
 static ULONG tick_interval(ULONG frequency, UINT fps) {
@@ -46,6 +71,7 @@ static void record_frame(OPENGL_RENDERER* renderer, ULONG tick, ULONG frequency)
 void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface, const LUMGLLIB_CALLBACKS* callbacks) {
     renderer->surface = *surface;
     renderer->callbacks = *callbacks;
+    lumgl_renderer_reserve_layers(renderer, 0, 0, 0, 0);
     renderer->width = 0;
     renderer->height = 0;
     renderer->target_fps = 0;
@@ -57,6 +83,42 @@ void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* su
     renderer->wait_ticks = 0;
     renderer->sample_count = 0;
     renderer->next_sample = 0;
+}
+
+void lumgl_renderer_reserve_layers(LUMGLLIB_RENDERER* renderer, LUMGLLIB_LAYER* storage, CATALYST_NUINT capacity, LUMGLLIB_LAYER_ERROR on_error, void* error_context) {
+    renderer->layers = storage;
+    renderer->layer_capacity = capacity;
+    renderer->layer_count = 0;
+    renderer->layer_error = on_error;
+    renderer->layer_error_context = error_context;
+}
+
+CATALYST_RESULT lumgl_renderer_register_layer(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_LAYER* layer) {
+    if (find_layer(renderer, layer) != renderer->layer_count) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x04, 0x01, 0);
+    if (renderer->layer_count == renderer->layer_capacity) return RESULT(STATUS_CODE_ERROR_BUFFER_OVERFLOW, 0x04, 0x02, 0);
+    renderer->layers[renderer->layer_count] = *layer;
+    ++renderer->layer_count;
+    return RESULT(STATUS_CODE_SUCCESS, 0x04, 0x03, 0);
+}
+
+CATALYST_BOOL lumgl_renderer_unregister_layer(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_LAYER* layer) {
+    NUINT index = find_layer(renderer, layer);
+    if (index == renderer->layer_count) return FALSE;
+    --renderer->layer_count;
+    while (index < renderer->layer_count) {
+        renderer->layers[index] = renderer->layers[(NUINT) (index + (NUINT) 1)];
+        ++index;
+    }
+    return TRUE;
+}
+
+CATALYST_RESULT lumgl_layer_draw_clear_color(void* context, CATALYST_UINT width, CATALYST_UINT height) {
+    if (width == 0 || height == 0) return RESULT(STATUS_CODE_SUCCESS_NOOP, 0x05, 0x01, 0);
+    clear_color(*(const RENDER_PIXEL*) context);
+    const GLenum error = glGetError();
+    if (gl_error_is_fatal(error)) return RESULT(STATUS_CODE_FATAL, 0x05, 0x04, gl_error_detail(error));
+    if (error != GL_NO_ERROR) return RESULT(STATUS_CODE_ERROR, 0x05, 0x02, gl_error_detail(error));
+    return RESULT(STATUS_CODE_SUCCESS, 0x05, 0x03, 0);
 }
 
 CATALYST_RESULT lumgl_renderer_set_vsync(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled) {
@@ -131,9 +193,7 @@ CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL 
         if (!status_code_is_success(start.status)) return callback_result(start, 0x03, 0x0A);
     }
 
-    const GLfloat scale = 255.0f;
-    glClearColor((GLfloat) color.red / scale, (GLfloat) color.green / scale, (GLfloat) color.blue / scale, (GLfloat) color.alpha / scale);
-    glClear(GL_COLOR_BUFFER_BIT);
+    clear_color(color);
     error = glGetError();
     if (error != GL_NO_ERROR) return RESULT(STATUS_CODE_ERROR, 0x03, 0x0B, gl_error_detail(error));
     if (renderer->callbacks.draw_layers != 0) {
@@ -141,6 +201,28 @@ CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL 
         if (!status_code_is_success(draw.status)) return callback_result(draw, 0x03, 0x0C);
         error = glGetError();
         if (error != GL_NO_ERROR) return RESULT(STATUS_CODE_ERROR, 0x03, 0x0D, gl_error_detail(error));
+    }
+
+    BOOL layerFailed = FALSE;
+    for (NUINT index = 0; index < renderer->layer_count; ++index) {
+        const OPENGL_LAYER* layer = renderer->layers + index;
+        const CATALYST_RESULT draw = layer->draw(layer->context, width, height);
+        if (!status_code_is_success(draw.status)) {
+            if (renderer->layer_error != 0) renderer->layer_error(renderer->layer_error_context, layer, draw);
+            if (status_code_is_fatal(draw.status)) return callback_result(draw, 0x03, 0x12);
+            layerFailed = TRUE;
+        }
+        error = glGetError();
+        while (error != GL_NO_ERROR) {
+            if (gl_error_is_fatal(error)) {
+                const RESULT fatal(STATUS_CODE_FATAL, 0x03, 0x14, gl_error_detail(error));
+                if (renderer->layer_error != 0) renderer->layer_error(renderer->layer_error_context, layer, fatal);
+                return fatal;
+            }
+            layerFailed = TRUE;
+            if (renderer->layer_error != 0) renderer->layer_error(renderer->layer_error_context, layer, RESULT(STATUS_CODE_ERROR, 0x03, 0x13, gl_error_detail(error)));
+            error = glGetError();
+        }
     }
 
     const CATALYST_RESULT present = renderer->surface.present(renderer->surface.context);
@@ -158,5 +240,6 @@ CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL 
         const CATALYST_RESULT end = renderer->callbacks.frame_end(renderer->callbacks.context, width, height);
         if (!status_code_is_success(end.status)) return callback_result(end, 0x03, 0x10);
     }
+    if (layerFailed) return RESULT(STATUS_CODE_WARNING_PARTIAL, 0x03, 0x15, 0);
     return RESULT(STATUS_CODE_SUCCESS, 0x03, 0x11, 0);
 }

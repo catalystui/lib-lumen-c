@@ -22,6 +22,15 @@ typedef struct LUMGLLIB_SURFACE {
 /** Receives a frame's framebuffer size at an optional render stage. */
 typedef CATALYST_RESULT (*LUMGLLIB_FRAME_CALLBACK)(void* context, CATALYST_UINT width, CATALYST_UINT height);
 
+/** Binds a layer's draw operation to its borrowed context. */
+typedef struct LUMGLLIB_LAYER {
+    void* context;
+    LUMGLLIB_FRAME_CALLBACK draw;
+} LUMGLLIB_LAYER;
+
+/** Receives the original draw result for a failed layer, or a Lumen diagnostic for its GL error. */
+typedef void (*LUMGLLIB_LAYER_ERROR)(void* context, const LUMGLLIB_LAYER* layer, CATALYST_RESULT result);
+
 /** Describes optional frame hooks and their borrowed context. */
 typedef struct LUMGLLIB_CALLBACKS {
     void* context;
@@ -35,6 +44,11 @@ typedef struct LUMGLLIB_CALLBACKS {
 typedef struct LUMGLLIB_RENDERER {
     LUMGLLIB_SURFACE surface;
     LUMGLLIB_CALLBACKS callbacks;
+    LUMGLLIB_LAYER* layers;
+    CATALYST_NUINT layer_capacity;
+    CATALYST_NUINT layer_count;
+    LUMGLLIB_LAYER_ERROR layer_error;
+    void* layer_error_context;
     CATALYST_UINT width;
     CATALYST_UINT height;
     CATALYST_UINT target_fps;
@@ -51,6 +65,18 @@ typedef struct LUMGLLIB_RENDERER {
 
 /** Initialize a renderer bound to a surface supplied by the caller. */
 void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface, const LUMGLLIB_CALLBACKS* callbacks);
+
+/** Bind fresh caller-owned layer storage and an optional diagnostic callback. */
+void lumgl_renderer_reserve_layers(LUMGLLIB_RENDERER* renderer, LUMGLLIB_LAYER* storage, CATALYST_NUINT capacity, LUMGLLIB_LAYER_ERROR on_error, void* error_context);
+
+/** Register a borrowed layer at the end of the rendering order. */
+CATALYST_RESULT lumgl_renderer_register_layer(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_LAYER* layer);
+
+/** Remove a matching layer without changing the order of the remaining layers. */
+CATALYST_BOOL lumgl_renderer_unregister_layer(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_LAYER* layer);
+
+/** Clear the current framebuffer using the borrowed LUMRDLIB_PIXEL supplied as context. */
+CATALYST_RESULT lumgl_layer_draw_clear_color(void* context, CATALYST_UINT width, CATALYST_UINT height);
 
 /** Request that the bound surface enable or disable vertical synchronization. */
 CATALYST_RESULT lumgl_renderer_set_vsync(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled);
