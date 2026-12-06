@@ -8,7 +8,7 @@
 
 ## Usage Notes
 
-Build with `CATALYST_LUMEN_BUILD_OPENGL=ON` on Linux x64 and link `Catalyst::lumgllib_static` or `Catalyst::lumgllib_shared`. The selected target defines `LUMGLLIB_AVAILABLE=1`. The header also requires Core's 32- and 64-bit representations. The software pixel target is independent; enabling OpenGL does not change its behavior.
+Build with `CATALYST_LUMEN_BUILD_OPENGL=ON` on Linux x64 and macOS arm64 and link `Catalyst::lumgllib_static` or `Catalyst::lumgllib_shared`. The selected target defines `LUMGLLIB_AVAILABLE=1`. The header also requires Core's 32- and 64-bit representations. The software pixel target is independent; enabling OpenGL does not change its behavior. macOS uses the deprecated system OpenGL framework from the Apple SDK. No XQuartz or external OpenGL package is required on macOS.
 
 Keep the rendering context, thread, and window lifetime in the surface connector. Use one renderer per context. Keep its borrowed contexts alive and invoke it on the native owning thread; the renderer does not allocate, create native windows, own GL handles, or synchronize threads. The host drives repeated render steps and pumps native events. The frame clears its color buffer before optional externally supplied drawing. Install a bounded layer registry to draw layers in registration order after the legacy aggregate draw hook.
 
