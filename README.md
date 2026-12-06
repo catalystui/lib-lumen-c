@@ -22,7 +22,7 @@ Lumen builds on [CatalystUI Core](https://github.com/catalystui/lib-core-c) and 
 ## Development Status
 
 > [!NOTE]
-> Lumen is in early development (1.0.0-alpha.1). The CMake scaffold and Core dependency are in place. There are no Lumen APIs, library binaries, or prebuilt packages yet.
+> Lumen is in early development (1.0.0-alpha.1); the `LUMRDLIB` software render-target module is available as a static and shared library. The optional `LUMGLLIB` OpenGL renderer supports Linux x64 and macOS arm64 and uses a caller-provided presentation surface.
 
 See the [documentation](docs/lang/en-US/index.md), [design assumptions](docs/lang/en-US/assumptions/index.md), and [API reference](docs/lang/en-US/api-reference/index.md).
 
