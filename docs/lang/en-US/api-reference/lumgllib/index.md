@@ -39,9 +39,11 @@ Backend providers map the numeric procedure and extension selectors to the corre
 | Procedure selector | Value | OpenGL operation |
 | --- | ---: | --- |
 | `LUMGLLIB_DIAGNOSTIC_PROC_GET_INTEGER` | 1 | `glGetIntegerv` |
+| `LUMGLLIB_DIAGNOSTIC_PROC_ENABLE` | 2 | `glEnable` |
 | `LUMGLLIB_DIAGNOSTIC_PROC_CHECK_FRAMEBUFFER_STATUS` | 3 | `glCheckFramebufferStatus` |
 | `LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK` | 4 | `glDebugMessageCallback` |
 | `LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK_ARB` | 6 | `glDebugMessageCallbackARB` |
+| `LUMGLLIB_DIAGNOSTIC_PROC_DISABLE` | 8 | `glDisable` |
 
 | Extension selector | Value | Desktop OpenGL extension |
 | --- | ---: | --- |
@@ -117,7 +119,7 @@ typedef void (*LUMGLLIB_DIAGNOSTIC_SINK)(void* context, CATALYST_UINT source, CA
 
 ### LUMGLLIB_DIAGNOSTICS
 
-Caller-owned noncopyable-in-use session storage. The fields record resolved procedures and borrowed sink state; only Lumen reads or writes them. Keep the storage at a stable address from start until stop.
+Caller-owned noncopyable-in-use session storage. The fields record resolved procedures, switches to restore, and borrowed sink state; only Lumen reads or writes them. Keep the storage at a stable address from start until stop.
 
 ```c
 typedef struct LUMGLLIB_DIAGNOSTICS {
@@ -125,6 +127,9 @@ typedef struct LUMGLLIB_DIAGNOSTICS {
     LUMGLLIB_DIAGNOSTIC_PROC callback_proc;
     LUMGLLIB_DIAGNOSTIC_SINK sink;
     void* sink_context;
+    LUMGLLIB_DIAGNOSTIC_PROC disable_proc;
+    CATALYST_BOOL restore_output;
+    CATALYST_BOOL restore_synchronous;
 } LUMGLLIB_DIAGNOSTICS;
 ```
 
@@ -272,7 +277,7 @@ typedef struct LUMGLLIB_RENDERER {
 CATALYST_BOOL lumgl_diagnostics_start(LUMGLLIB_DIAGNOSTICS* session, const LUMGLLIB_DIAGNOSTIC_PROVIDER* provider, LUMGLLIB_DIAGNOSTIC_SINK sink, void* sink_context);
 ```
 
-Initializes a diagnostic session for the current desktop context. Framebuffer completeness is available with known core OpenGL 3.0 or newer or advertised ARB framebuffer support and a resolved procedure. Driver messages prefer known core OpenGL 4.3 or newer or advertised KHR debug support, then the advertised ARB callback if the preferred procedure is unavailable. The caller must already have enabled synchronous debug output and, for KHR/core, the debug-output switch. Lumen does not change these switches, change message filters, or consume the caller's GL error queue. The normal renderer continues checking `glGetError`.
+Initializes a diagnostic session for the current desktop context. Framebuffer completeness is available with known core OpenGL 3.0 or newer or advertised ARB framebuffer support and a resolved procedure. Driver messages prefer known core OpenGL 4.3 or newer or advertised KHR debug support, then the advertised ARB callback if the preferred procedure is unavailable. Lumen requires synchronous delivery and, when core/KHR debug support is present, the debug-output switch. If either required switch is off, Lumen enables only the missing switches after resolving both `glEnable` and `glDisable`. If either procedure is absent, Lumen can still register a callback when the required switches are already on. Lumen does not change message filters or consume the caller's GL error queue. The normal renderer continues checking `glGetError`.
 
 **Parameters:**  
 `session`: Writable storage that is not active; the session must remain at the same address until stopped.  
@@ -305,7 +310,7 @@ Queries the current draw framebuffer via `glCheckFramebufferStatus(GL_FRAMEBUFFE
 void lumgl_diagnostics_stop(LUMGLLIB_DIAGNOSTICS* session);
 ```
 
-Unregisters the driver callback and clears the session. If no callback was installed, none is changed. Calling again on stopped storage has no effect.
+Unregisters the driver callback, restores only the switches Lumen enabled, and clears the session. If no callback was installed, none is changed. Calling again on stopped storage has no effect.
 
 **Parameters:**  
 `session`: Initialized storage; for an active session, keep its original context current on the associated render thread until stop returns. Do not call from inside a diagnostic callback.

@@ -5,6 +5,7 @@ using namespace catalyst;
 /* OpenGL uses the platform C ABI on the supported Linux x64 and Darwin arm64 targets. */
 extern "C" {
     typedef void LUMGL_GL_GET_INTEGER(UINT name, INT* value);
+    typedef void LUMGL_GL_CAPABILITY(UINT name);
     typedef UINT LUMGL_GL_CHECK_FRAMEBUFFER(UINT target);
     typedef void LUMGL_GL_MESSAGE(UINT source, UINT type, UINT id, UINT severity, INT length, const char* message, const void* user);
     typedef void LUMGL_GL_INSTALL_CALLBACK(LUMGL_GL_MESSAGE* callback, const void* user);
@@ -57,7 +58,29 @@ CATALYST_BOOL lumgl_diagnostics_start(LUMGLLIB_DIAGNOSTICS* session, const LUMGL
     INT output = 1;
     if (core) get(GL_DIAGNOSTIC_OUTPUT, &output);
 
-    if (output == 0 || synchronous == 0) return FALSE;
+    if (output == 0 || synchronous == 0) {
+        LUMGL_GL_CAPABILITY* enable = (LUMGL_GL_CAPABILITY*) provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_ENABLE);
+        OPENGL_DIAGNOSTIC_PROC disable_proc = provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_DISABLE);
+        if (enable == 0 || disable_proc == 0) return FALSE;
+
+        const BOOL enable_output = output == 0 ? TRUE : FALSE;
+        const BOOL enable_synchronous = synchronous == 0 ? TRUE : FALSE;
+        if (enable_synchronous) {
+            enable(GL_DIAGNOSTIC_SYNCHRONOUS);
+            get(GL_DIAGNOSTIC_SYNCHRONOUS, &synchronous);
+        }
+        if (synchronous != 0 && enable_output) {
+            enable(GL_DIAGNOSTIC_OUTPUT);
+            get(GL_DIAGNOSTIC_OUTPUT, &output);
+        }
+        if (output == 0 || synchronous == 0) {
+            if (enable_synchronous && synchronous != 0) ((LUMGL_GL_CAPABILITY*) disable_proc)(GL_DIAGNOSTIC_SYNCHRONOUS);
+            return FALSE;
+        }
+        session->disable_proc = disable_proc;
+        session->restore_output = enable_output;
+        session->restore_synchronous = enable_synchronous;
+    }
 
     session->sink = sink;
     session->sink_context = sink_context;
@@ -74,6 +97,9 @@ CATALYST_UINT lumgl_diagnostics_get_framebuffer_status(const LUMGLLIB_DIAGNOSTIC
 void lumgl_diagnostics_stop(LUMGLLIB_DIAGNOSTICS* session) {
     if (session->callback_proc != 0) {
         ((LUMGL_GL_INSTALL_CALLBACK*) session->callback_proc)(0, 0);
+        LUMGL_GL_CAPABILITY* disable = (LUMGL_GL_CAPABILITY*) session->disable_proc;
+        if (session->restore_output) disable(GL_DIAGNOSTIC_OUTPUT);
+        if (session->restore_synchronous) disable(GL_DIAGNOSTIC_SYNCHRONOUS);
     }
     const OPENGL_DIAGNOSTICS empty = OPENGL_DIAGNOSTICS();
     *session = empty;
