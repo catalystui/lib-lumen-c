@@ -15,7 +15,19 @@
         {
             "title": "API Reference",
             "path": "/api-reference",
-            "alignment": "block"
+            "alignment": "block",
+            "children": [
+                {
+                    "title": "LUMRDLIB",
+                    "path": "/api-reference/lumrdlib",
+                    "alignment": "block"
+                },
+                {
+                    "title": "LUMGLLIB",
+                    "path": "/api-reference/lumgllib",
+                    "alignment": "block"
+                }
+            ]
         }
     ]
 }

@@ -1,0 +1,75 @@
+#ifndef LUMGLLIB_HPP
+#define LUMGLLIB_HPP
+#include "catalyst.hpp"
+#include "lumrdlib.hpp"
+#include "lumgllib.h"
+
+#if defined(LUMGLLIB_AVAILABLE) && LUMGLLIB_AVAILABLE && CATALYST_SUPPORTS_32BIT && CATALYST_SUPPORTS_64BIT
+namespace catalyst {
+
+/** Supplies the synchronous GL surface operations for a borrowed presentation target. */
+typedef ::LUMGLLIB_SURFACE OPENGL_SURFACE;
+
+/** Receives a frame's framebuffer size at an optional render stage. */
+typedef ::LUMGLLIB_FRAME_CALLBACK OPENGL_FRAME_CALLBACK;
+
+/** Binds a layer's draw operation to its borrowed context. */
+typedef ::LUMGLLIB_LAYER OPENGL_LAYER;
+
+/** Receives the original draw result for a failed layer, or a Lumen diagnostic for its GL error. */
+typedef ::LUMGLLIB_LAYER_ERROR OPENGL_LAYER_ERROR;
+
+/** Describes optional frame hooks and their borrowed context. */
+typedef ::LUMGLLIB_CALLBACKS OPENGL_CALLBACKS;
+
+/** Stores a caller-owned renderer without owning any surface or GL resources. */
+typedef ::LUMGLLIB_RENDERER OPENGL_RENDERER;
+
+/** Initialize a renderer bound to a surface supplied by the caller. */
+inline void gl_renderer_init(OPENGL_RENDERER* renderer, const OPENGL_SURFACE* surface, const OPENGL_CALLBACKS* callbacks) {
+    ::lumgl_renderer_init(renderer, surface, callbacks);
+}
+
+/** Bind fresh caller-owned layer storage and an optional diagnostic callback. */
+inline void gl_renderer_reserve_layers(OPENGL_RENDERER* renderer, OPENGL_LAYER* storage, NUINT capacity, OPENGL_LAYER_ERROR on_error, void* error_context) {
+    ::lumgl_renderer_reserve_layers(renderer, storage, capacity, on_error, error_context);
+}
+
+/** Register a borrowed layer at the end of the rendering order. */
+inline RESULT gl_renderer_register_layer(OPENGL_RENDERER* renderer, const OPENGL_LAYER* layer) {
+    return ::lumgl_renderer_register_layer(renderer, layer);
+}
+
+/** Remove a matching layer without changing the order of the remaining layers. */
+inline BOOL gl_renderer_unregister_layer(OPENGL_RENDERER* renderer, const OPENGL_LAYER* layer) {
+    return ::lumgl_renderer_unregister_layer(renderer, layer);
+}
+
+/** Clear the current framebuffer using the borrowed RENDER_PIXEL supplied as context. */
+inline RESULT gl_layer_draw_clear_color(void* context, UINT width, UINT height) {
+    return ::lumgl_layer_draw_clear_color(context, width, height);
+}
+
+/** Request that the bound surface enable or disable vertical synchronization. */
+inline RESULT gl_renderer_set_vsync(OPENGL_RENDERER* renderer, BOOL enabled) {
+    return ::lumgl_renderer_set_vsync(renderer, enabled);
+}
+
+/** Set a software frame cap in whole frames per second, or zero for uncapped rendering. */
+inline RESULT gl_renderer_set_target_fps(OPENGL_RENDERER* renderer, UINT frames_per_second) {
+    return ::lumgl_renderer_set_target_fps(renderer, frames_per_second);
+}
+
+/** Return the measured frame rate over recent presented frame intervals, or zero if unavailable. */
+inline UINT gl_renderer_get_measured_fps(const OPENGL_RENDERER* renderer) {
+    return ::lumgl_renderer_get_measured_fps(renderer);
+}
+
+/** Clear, draw, and present one frame if the current surface and cadence permit. */
+inline RESULT gl_renderer_step(OPENGL_RENDERER* renderer, RENDER_PIXEL color) {
+    return ::lumgl_renderer_step(renderer, color);
+}
+
+}
+#endif
+#endif
