@@ -14,11 +14,13 @@ Keep the rendering context, thread, and window lifetime in the surface connector
 
 Native GL error details are 1 (invalid enum), 2 (invalid value), 3 (invalid operation), 4 (out of memory), 5 (invalid framebuffer operation), 6 (context lost), or 0 (another GL error). A callback Result propagates its status and detail at the identified stage, except `ERROR_INVALID_ARGUMENT` becomes `ERROR_DEPENDENCY_FAILURE` with detail `0x81` to avoid misreporting the renderer's own argument index.
 
+Driver diagnostics are optional and independent of existing renderer error reporting. Bind the context before starting a diagnostic session. Stop the session while the original context is current, before unbinding, replacing, or destroying that context. Never reuse one active session for two contexts. Lumen does not request a debug window or automatically write, copy, or decode driver messages.
+
 ## Summary
 
-- **Macros:** [`LUMGLLIB_AVAILABLE`](#lumgllib_available), [`LUMGLLIB_SAMPLE_COUNT`](#lumgllib_sample_count)
-- **Types:** [`LUMGLLIB_SURFACE`](#lumgllib_surface), [`LUMGLLIB_FRAME_CALLBACK`](#lumgllib_frame_callback), [`LUMGLLIB_LAYER`](#lumgllib_layer), [`LUMGLLIB_LAYER_ERROR`](#lumgllib_layer_error), [`LUMGLLIB_CALLBACKS`](#lumgllib_callbacks), [`LUMGLLIB_RENDERER`](#lumgllib_renderer)
-- **Functions:** [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_set_surface`](#lumgl_renderer_set_surface), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_set_average_timing`](#lumgl_renderer_set_average_timing), [`lumgl_renderer_get_average_timing`](#lumgl_renderer_get_average_timing), [`lumgl_renderer_step`](#lumgl_renderer_step), [`lumgl_renderer_render`](#lumgl_renderer_render), [`lumgl_renderer_clear`](#lumgl_renderer_clear)
+- **Macros:** [`LUMGLLIB_AVAILABLE`](#lumgllib_available), [`LUMGLLIB_SAMPLE_COUNT`](#lumgllib_sample_count), [diagnostic selectors](#diagnostic-selectors)
+- **Types:** [`LUMGLLIB_DIAGNOSTIC_PROC`](#lumgllib_diagnostic_proc), [`LUMGLLIB_DIAGNOSTIC_RESOLVE`](#lumgllib_diagnostic_resolve), [`LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION`](#lumgllib_diagnostic_has_extension), [`LUMGLLIB_DIAGNOSTIC_PROVIDER`](#lumgllib_diagnostic_provider), [`LUMGLLIB_DIAGNOSTIC_SINK`](#lumgllib_diagnostic_sink), [`LUMGLLIB_DIAGNOSTICS`](#lumgllib_diagnostics), [`LUMGLLIB_SURFACE`](#lumgllib_surface), [`LUMGLLIB_FRAME_CALLBACK`](#lumgllib_frame_callback), [`LUMGLLIB_LAYER`](#lumgllib_layer), [`LUMGLLIB_LAYER_ERROR`](#lumgllib_layer_error), [`LUMGLLIB_CALLBACKS`](#lumgllib_callbacks), [`LUMGLLIB_RENDERER`](#lumgllib_renderer)
+- **Functions:** [`lumgl_diagnostics_start`](#lumgl_diagnostics_start), [`lumgl_diagnostics_get_framebuffer_status`](#lumgl_diagnostics_get_framebuffer_status), [`lumgl_diagnostics_stop`](#lumgl_diagnostics_stop), [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_set_surface`](#lumgl_renderer_set_surface), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_set_average_timing`](#lumgl_renderer_set_average_timing), [`lumgl_renderer_get_average_timing`](#lumgl_renderer_get_average_timing), [`lumgl_renderer_step`](#lumgl_renderer_step), [`lumgl_renderer_render`](#lumgl_renderer_render), [`lumgl_renderer_clear`](#lumgl_renderer_clear)
 
 ## Macros
 
@@ -30,7 +32,103 @@ The build defines this to 1 for consumers of the optional renderer targets.
 
 The maximum number of successful presentation intervals retained for measured cadence.
 
+### Diagnostic selectors
+
+Backend providers map the numeric procedure and extension selectors to the corresponding driver operations. An unsupported procedure resolves to null. A procedure address alone does not establish feature support.
+
+| Procedure selector | Value | OpenGL operation |
+| --- | ---: | --- |
+| `LUMGLLIB_DIAGNOSTIC_PROC_GET_INTEGER` | 1 | `glGetIntegerv` |
+| `LUMGLLIB_DIAGNOSTIC_PROC_CHECK_FRAMEBUFFER_STATUS` | 3 | `glCheckFramebufferStatus` |
+| `LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK` | 4 | `glDebugMessageCallback` |
+| `LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK_ARB` | 6 | `glDebugMessageCallbackARB` |
+
+| Extension selector | Value | Desktop OpenGL extension |
+| --- | ---: | --- |
+| `LUMGLLIB_DIAGNOSTIC_EXTENSION_KHR_DEBUG` | 1 | `GL_KHR_debug` |
+| `LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_DEBUG_OUTPUT` | 2 | `GL_ARB_debug_output` |
+| `LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_FRAMEBUFFER_OBJECT` | 3 | `GL_ARB_framebuffer_object` |
+
+`LUMGLLIB_FRAMEBUFFER_COMPLETE` is the native completeness token `0x8CD5`.
+
 ## Types
+
+### LUMGLLIB_DIAGNOSTIC_PROC
+
+A native procedure pointer; Lumen invokes it only using the signature associated with the corresponding selector.
+
+```c
+typedef void (*LUMGLLIB_DIAGNOSTIC_PROC)(void);
+```
+
+**C++:** `OPENGL_DIAGNOSTIC_PROC`.
+
+### LUMGLLIB_DIAGNOSTIC_RESOLVE
+
+Returns a native procedure for the selected operation in the current context, or null when unavailable. Do not change the bound context or consume the OpenGL error queue during lookup.
+
+```c
+typedef LUMGLLIB_DIAGNOSTIC_PROC (*LUMGLLIB_DIAGNOSTIC_RESOLVE)(void* context, CATALYST_BYTE selector);
+```
+
+**C++:** `OPENGL_DIAGNOSTIC_RESOLVE`.
+
+### LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION
+
+Returns true only when the current context advertises the selected extension. Do not change the bound context or consume the OpenGL error queue during lookup.
+
+```c
+typedef CATALYST_BOOL (*LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION)(void* context, CATALYST_BYTE selector);
+```
+
+**C++:** `OPENGL_DIAGNOSTIC_HAS_EXTENSION`.
+
+### LUMGLLIB_DIAGNOSTIC_PROVIDER
+
+Caller-selected adapter for a current desktop OpenGL context.
+
+```c
+typedef struct LUMGLLIB_DIAGNOSTIC_PROVIDER {
+    void* context;
+    LUMGLLIB_DIAGNOSTIC_RESOLVE get_proc;
+    LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION has_extension;
+    CATALYST_UINT major_version;
+    CATALYST_UINT minor_version;
+} LUMGLLIB_DIAGNOSTIC_PROVIDER;
+```
+
+**Fields:**  
+`context`: Borrowed by the lookup callbacks during start only.  
+`get_proc`: Required; returns the specified native function or null.  
+`has_extension`: Optional; null means no extensions are known.  
+`major_version`, `minor_version`: The actual core version if already known by the caller (for example, 4 and 3); set both to zero when unknown. Do not supply a requested version as if it were a verified context version.
+
+**C++:** `OPENGL_DIAGNOSTIC_PROVIDER`.
+
+### LUMGLLIB_DIAGNOSTIC_SINK
+
+A synchronous callback for native numeric source, type, driver ID, and severity. Message bytes may be empty and are valid only during the callback; the length is a byte extent, excludes the terminator, and does not imply Unicode validity. Do not use string APIs that ignore the extent. Do not change GL state, reenter Lumen or the connector, invoke OpenGL, or throw across the C ABI.
+
+```c
+typedef void (*LUMGLLIB_DIAGNOSTIC_SINK)(void* context, CATALYST_UINT source, CATALYST_UINT type, CATALYST_UINT id, CATALYST_UINT severity, const CATALYST_BYTE* message, CATALYST_NUINT length);
+```
+
+**C++:** `OPENGL_DIAGNOSTIC_SINK`.
+
+### LUMGLLIB_DIAGNOSTICS
+
+Caller-owned noncopyable-in-use session storage. The fields record resolved procedures and borrowed sink state; only Lumen reads or writes them. Keep the storage at a stable address from start until stop.
+
+```c
+typedef struct LUMGLLIB_DIAGNOSTICS {
+    LUMGLLIB_DIAGNOSTIC_PROC framebuffer_proc;
+    LUMGLLIB_DIAGNOSTIC_PROC callback_proc;
+    LUMGLLIB_DIAGNOSTIC_SINK sink;
+    void* sink_context;
+} LUMGLLIB_DIAGNOSTICS;
+```
+
+**C++:** `OPENGL_DIAGNOSTICS`.
 
 ### LUMGLLIB_SURFACE
 
@@ -167,6 +265,52 @@ typedef struct LUMGLLIB_RENDERER {
 **C++:** `OPENGL_RENDERER`.
 
 ## Functions
+
+### lumgl_diagnostics_start
+
+```c
+CATALYST_BOOL lumgl_diagnostics_start(LUMGLLIB_DIAGNOSTICS* session, const LUMGLLIB_DIAGNOSTIC_PROVIDER* provider, LUMGLLIB_DIAGNOSTIC_SINK sink, void* sink_context);
+```
+
+Initializes a diagnostic session for the current desktop context. Framebuffer completeness is available with known core OpenGL 3.0 or newer or advertised ARB framebuffer support and a resolved procedure. Driver messages prefer known core OpenGL 4.3 or newer or advertised KHR debug support, then the advertised ARB callback if the preferred procedure is unavailable. The caller must already have enabled synchronous debug output and, for KHR/core, the debug-output switch. Lumen does not change these switches, change message filters, or consume the caller's GL error queue. The normal renderer continues checking `glGetError`.
+
+**Parameters:**  
+`session`: Writable storage that is not active; the session must remain at the same address until stopped.  
+`provider`: Required current-context lookup adapter; the resolved procedures must remain valid for this context while the session is active. No ownership is transferred.  
+`sink`: Optional callback. Null requests only the framebuffer capability. The caller must reserve the context's debug callback slot for this session and keep output and synchronous settings unchanged until stop.  
+`sink_context`: Borrowed callback context; retain it until stop returns.
+
+**Returns:** True when the driver message callback was registered. False is normal when unsupported, disabled, or omitted; framebuffer queries remain independent and the session is still initialized.
+
+**C++:** `gl_diagnostics_start`.
+
+### lumgl_diagnostics_get_framebuffer_status
+
+```c
+CATALYST_UINT lumgl_diagnostics_get_framebuffer_status(const LUMGLLIB_DIAGNOSTICS* session);
+```
+
+Queries the current draw framebuffer via `glCheckFramebufferStatus(GL_FRAMEBUFFER)`. It does not bind a framebuffer or clear any driver error.
+
+**Parameters:**  
+`session`: Initialized storage; call on the original rendering thread with that context current while the session is active.
+
+**Returns:** The raw native status; use `LUMGLLIB_FRAMEBUFFER_COMPLETE` for completeness. Zero means the query is unavailable or returned no valid status. An incomplete framebuffer status is not remapped to a Catalyst Result.
+
+**C++:** `gl_diagnostics_get_framebuffer_status`.
+
+### lumgl_diagnostics_stop
+
+```c
+void lumgl_diagnostics_stop(LUMGLLIB_DIAGNOSTICS* session);
+```
+
+Unregisters the driver callback and clears the session. If no callback was installed, none is changed. Calling again on stopped storage has no effect.
+
+**Parameters:**  
+`session`: Initialized storage; for an active session, keep its original context current on the associated render thread until stop returns. Do not call from inside a diagnostic callback.
+
+**C++:** `gl_diagnostics_stop`.
 
 ### lumgl_renderer_init
 

@@ -7,6 +7,39 @@
 #if defined(LUMGLLIB_AVAILABLE) && LUMGLLIB_AVAILABLE && CATALYST_SUPPORTS_32BIT && CATALYST_SUPPORTS_64BIT
 namespace catalyst {
 
+/** Represents a native OpenGL procedure obtained by diagnostic selector. */
+typedef ::LUMGLLIB_DIAGNOSTIC_PROC OPENGL_DIAGNOSTIC_PROC;
+
+/** Resolves a selected procedure from the current context. */
+typedef ::LUMGLLIB_DIAGNOSTIC_RESOLVE OPENGL_DIAGNOSTIC_RESOLVE;
+
+/** Reports whether the current context advertises a selected extension. */
+typedef ::LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION OPENGL_DIAGNOSTIC_HAS_EXTENSION;
+
+/** Supplies known core version and a caller-selected OpenGL lookup implementation. */
+typedef ::LUMGLLIB_DIAGNOSTIC_PROVIDER OPENGL_DIAGNOSTIC_PROVIDER;
+
+/** Receives a bounded message and numeric details borrowed for the call. */
+typedef ::LUMGLLIB_DIAGNOSTIC_SINK OPENGL_DIAGNOSTIC_SINK;
+
+/** Holds a caller-owned diagnostic session for one current OpenGL context. */
+typedef ::LUMGLLIB_DIAGNOSTICS OPENGL_DIAGNOSTICS;
+
+/** Start optional diagnostics for the current context and report whether messages are active. */
+inline BOOL gl_diagnostics_start(OPENGL_DIAGNOSTICS* session, const OPENGL_DIAGNOSTIC_PROVIDER* provider, OPENGL_DIAGNOSTIC_SINK sink, void* sink_context) {
+    return ::lumgl_diagnostics_start(session, provider, sink, sink_context);
+}
+
+/** Return the current draw framebuffer's native completeness status, or zero if unavailable. */
+inline UINT gl_diagnostics_get_framebuffer_status(const OPENGL_DIAGNOSTICS* session) {
+    return ::lumgl_diagnostics_get_framebuffer_status(session);
+}
+
+/** Stop diagnostics on their original current context and release the borrowed sink. */
+inline void gl_diagnostics_stop(OPENGL_DIAGNOSTICS* session) {
+    ::lumgl_diagnostics_stop(session);
+}
+
 /** Supplies the synchronous GL surface operations for a borrowed presentation target. */
 typedef ::LUMGLLIB_SURFACE OPENGL_SURFACE;
 

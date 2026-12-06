@@ -2,6 +2,83 @@
 
 using namespace catalyst;
 
+/* OpenGL uses the platform C ABI on the supported Linux x64 and Darwin arm64 targets. */
+extern "C" {
+    typedef void LUMGL_GL_GET_INTEGER(UINT name, INT* value);
+    typedef UINT LUMGL_GL_CHECK_FRAMEBUFFER(UINT target);
+    typedef void LUMGL_GL_MESSAGE(UINT source, UINT type, UINT id, UINT severity, INT length, const char* message, const void* user);
+    typedef void LUMGL_GL_INSTALL_CALLBACK(LUMGL_GL_MESSAGE* callback, const void* user);
+}
+
+enum {
+    GL_DIAGNOSTIC_FRAMEBUFFER = 0x8D40,
+    GL_DIAGNOSTIC_OUTPUT = 0x92E0,
+    GL_DIAGNOSTIC_SYNCHRONOUS = 0x8242
+};
+
+extern "C" {
+static void diagnostic_message(UINT source, UINT type, UINT id, UINT severity, INT length, const char* message, const void* user) {
+    const OPENGL_DIAGNOSTICS* session = (const OPENGL_DIAGNOSTICS*) user;
+    if (length < 0 || (length != 0 && message == 0)) return;
+    const NUINT size = (NUINT) length;
+    if ((ULONG) size != (ULONG) length) return;
+    session->sink(session->sink_context, source, type, id, severity, (const BYTE*) message, size);
+}
+}
+
+static BOOL diagnostic_extension(const OPENGL_DIAGNOSTIC_PROVIDER* provider, BYTE extension) {
+    return provider->has_extension != 0 && provider->has_extension(provider->context, extension) ? TRUE : FALSE;
+}
+
+static BOOL diagnostic_version(const OPENGL_DIAGNOSTIC_PROVIDER* provider, UINT major, UINT minor) {
+    return provider->major_version > major || (provider->major_version == major && provider->minor_version >= minor) ? TRUE : FALSE;
+}
+
+CATALYST_BOOL lumgl_diagnostics_start(LUMGLLIB_DIAGNOSTICS* session, const LUMGLLIB_DIAGNOSTIC_PROVIDER* provider, LUMGLLIB_DIAGNOSTIC_SINK sink, void* sink_context) {
+    const OPENGL_DIAGNOSTICS empty = OPENGL_DIAGNOSTICS();
+    *session = empty;
+    if (diagnostic_version(provider, 3, 0) || diagnostic_extension(provider, LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_FRAMEBUFFER_OBJECT)) {
+        session->framebuffer_proc = provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_CHECK_FRAMEBUFFER_STATUS);
+    }
+    if (sink == 0) return FALSE;
+
+    OPENGL_DIAGNOSTIC_PROC callback = 0;
+    const BOOL core = diagnostic_version(provider, 4, 3) || diagnostic_extension(provider, LUMGLLIB_DIAGNOSTIC_EXTENSION_KHR_DEBUG) ? TRUE : FALSE;
+    if (core) callback = provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK);
+    if (callback == 0 && diagnostic_extension(provider, LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_DEBUG_OUTPUT)) {
+        callback = provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK_ARB);
+    }
+    if (callback == 0) return FALSE;
+
+    LUMGL_GL_GET_INTEGER* get = (LUMGL_GL_GET_INTEGER*) provider->get_proc(provider->context, LUMGLLIB_DIAGNOSTIC_PROC_GET_INTEGER);
+    if (get == 0) return FALSE;
+    INT synchronous = 0;
+    get(GL_DIAGNOSTIC_SYNCHRONOUS, &synchronous);
+    INT output = 1;
+    if (core) get(GL_DIAGNOSTIC_OUTPUT, &output);
+
+    if (output == 0 || synchronous == 0) return FALSE;
+
+    session->sink = sink;
+    session->sink_context = sink_context;
+    session->callback_proc = callback;
+    ((LUMGL_GL_INSTALL_CALLBACK*) callback)(diagnostic_message, session);
+    return TRUE;
+}
+
+CATALYST_UINT lumgl_diagnostics_get_framebuffer_status(const LUMGLLIB_DIAGNOSTICS* session) {
+    if (session->framebuffer_proc == 0) return 0;
+    return ((LUMGL_GL_CHECK_FRAMEBUFFER*) session->framebuffer_proc)(GL_DIAGNOSTIC_FRAMEBUFFER);
+}
+
+void lumgl_diagnostics_stop(LUMGLLIB_DIAGNOSTICS* session) {
+    if (session->callback_proc != 0) {
+        ((LUMGL_GL_INSTALL_CALLBACK*) session->callback_proc)(0, 0);
+    }
+    const OPENGL_DIAGNOSTICS empty = OPENGL_DIAGNOSTICS();
+    *session = empty;
+}
+
 /* Vendor errors do not fit in a Result byte; use stable small identifiers. */
 static DETAIL_CODE gl_error_detail(UINT error) {
     switch (error) {

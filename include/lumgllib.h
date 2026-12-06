@@ -9,6 +9,53 @@ extern "C" {
 
 #define LUMGLLIB_SAMPLE_COUNT ((CATALYST_NUINT) 24)
 
+#define LUMGLLIB_DIAGNOSTIC_PROC_GET_INTEGER 1
+#define LUMGLLIB_DIAGNOSTIC_PROC_CHECK_FRAMEBUFFER_STATUS 3
+#define LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK 4
+#define LUMGLLIB_DIAGNOSTIC_PROC_DEBUG_MESSAGE_CALLBACK_ARB 6
+#define LUMGLLIB_DIAGNOSTIC_EXTENSION_KHR_DEBUG 1
+#define LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_DEBUG_OUTPUT 2
+#define LUMGLLIB_DIAGNOSTIC_EXTENSION_ARB_FRAMEBUFFER_OBJECT 3
+#define LUMGLLIB_FRAMEBUFFER_COMPLETE ((CATALYST_UINT) 0x8CD5)
+
+/** Represents a native OpenGL procedure obtained by diagnostic selector. */
+typedef void (*LUMGLLIB_DIAGNOSTIC_PROC)(void);
+
+/** Resolves a selected procedure from the current context. */
+typedef LUMGLLIB_DIAGNOSTIC_PROC (*LUMGLLIB_DIAGNOSTIC_RESOLVE)(void* context, CATALYST_BYTE selector);
+
+/** Reports whether the current context advertises a selected extension. */
+typedef CATALYST_BOOL (*LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION)(void* context, CATALYST_BYTE selector);
+
+/** Supplies optional known core version and a caller-selected OpenGL lookup implementation. */
+typedef struct LUMGLLIB_DIAGNOSTIC_PROVIDER {
+    void* context;
+    LUMGLLIB_DIAGNOSTIC_RESOLVE get_proc;
+    LUMGLLIB_DIAGNOSTIC_HAS_EXTENSION has_extension;
+    CATALYST_UINT major_version;
+    CATALYST_UINT minor_version;
+} LUMGLLIB_DIAGNOSTIC_PROVIDER;
+
+/** Receives native numeric debug details and a message borrowed only for the call. */
+typedef void (*LUMGLLIB_DIAGNOSTIC_SINK)(void* context, CATALYST_UINT source, CATALYST_UINT type, CATALYST_UINT id, CATALYST_UINT severity, const CATALYST_BYTE* message, CATALYST_NUINT length);
+
+/** Holds a caller-owned diagnostic session for one current OpenGL context. */
+typedef struct LUMGLLIB_DIAGNOSTICS {
+    LUMGLLIB_DIAGNOSTIC_PROC framebuffer_proc;
+    LUMGLLIB_DIAGNOSTIC_PROC callback_proc;
+    LUMGLLIB_DIAGNOSTIC_SINK sink;
+    void* sink_context;
+} LUMGLLIB_DIAGNOSTICS;
+
+/** Start optional diagnostics for the current context and report whether messages are active. */
+CATALYST_BOOL lumgl_diagnostics_start(LUMGLLIB_DIAGNOSTICS* session, const LUMGLLIB_DIAGNOSTIC_PROVIDER* provider, LUMGLLIB_DIAGNOSTIC_SINK sink, void* sink_context);
+
+/** Return the current draw framebuffer's native completeness status, or zero if unavailable. */
+CATALYST_UINT lumgl_diagnostics_get_framebuffer_status(const LUMGLLIB_DIAGNOSTICS* session);
+
+/** Stop diagnostics on their original current context and release the borrowed sink. */
+void lumgl_diagnostics_stop(LUMGLLIB_DIAGNOSTICS* session);
+
 /** Supplies the synchronous GL surface operations for a borrowed presentation target. */
 typedef struct LUMGLLIB_SURFACE {
     void* context;
