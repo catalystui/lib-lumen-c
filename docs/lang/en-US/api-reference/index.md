@@ -1,3 +1,3 @@
 # API Reference
 
-No public Lumen module APIs have been introduced yet.
+- [LUMRDLIB](lumrdlib/index.md): software render targets and surface delivery.
