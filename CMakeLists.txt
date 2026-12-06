@@ -45,6 +45,8 @@ foreach(TARGET_NAME lumrdlib_shared lumrdlib_static)
     target_link_libraries(${TARGET_NAME} PUBLIC Catalyst::catalyst)
 endforeach()
 target_compile_definitions(lumrdlib_shared PRIVATE LUMRDLIB_EXPORTS INTERFACE LUMRDLIB_USE_DLL)
+target_link_libraries(lumrdlib_shared PRIVATE Catalyst::catcv_shared)
+target_link_libraries(lumrdlib_static PRIVATE Catalyst::catcv_static)
 
 option(CATALYST_LUMEN_BUILD_OPENGL "Build the OpenGL renderer for a supported desktop target" OFF)
 if(CATALYST_LUMEN_BUILD_OPENGL)

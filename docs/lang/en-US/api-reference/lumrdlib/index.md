@@ -4,7 +4,7 @@
 **Header (C++):** `lumrdlib.hpp`\
 **Namespace (C++):** `catalyst`\
 **Library:** `lumrd`\
-**Dependencies:** [CATALYST](https://github.com/catalystui/lib-core-c)
+**Dependencies:** [CATALYST and CATCVLIB](https://github.com/catalystui/lib-core-c)
 
 ## Usage Notes
 
@@ -13,8 +13,8 @@ Lumen writes prepared visual output into a caller-owned buffer and passes it to 
 ## Summary
 
 - **Macros:** [`LUMRDLIB_API`](#lumrdlib_api)
-- **Types:** [`LUMRDLIB_PIXEL`](#lumrdlib_pixel), [`LUMRDLIB_TARGET`](#lumrdlib_target), [`LUMRDLIB_PRESENT`](#lumrdlib_present)
-- **Functions:** [`lumrd_target_init`](#lumrd_target_init), [`lumrd_target_clear`](#lumrd_target_clear), [`lumrd_target_fill`](#lumrd_target_fill), [`lumrd_target_present`](#lumrd_target_present)
+- **Types:** [`LUMRDLIB_PIXEL`](#lumrdlib_pixel), [`LUMRDLIB_COLOR`](#lumrdlib_color), [`LUMRDLIB_TARGET`](#lumrdlib_target), [`LUMRDLIB_PRESENT`](#lumrdlib_present)
+- **Functions:** [`lumrd_pixel_from_hex`](#lumrd_pixel_from_hex), [`lumrd_pixel_from_packed`](#lumrd_pixel_from_packed), [`lumrd_pixel_lerp`](#lumrd_pixel_lerp), [`lumrd_color_rgba`](#lumrd_color_rgba), [`lumrd_color_from_pixel`](#lumrd_color_from_pixel), [`lumrd_color_to_pixel`](#lumrd_color_to_pixel), [`lumrd_color_lerp`](#lumrd_color_lerp), [`lumrd_target_init`](#lumrd_target_init), [`lumrd_target_clear`](#lumrd_target_clear), [`lumrd_target_fill`](#lumrd_target_fill), [`lumrd_target_present`](#lumrd_target_present)
 
 ## Macros
 
@@ -41,6 +41,26 @@ typedef struct LUMRDLIB_PIXEL {
 ```
 
 **C++:** `RENDER_PIXEL`.
+
+### LUMRDLIB_COLOR
+
+A value with four normalized channels. Its components describe the same channel space as a byte pixel; conversion does not apply gamma, calculate coverage, or blend pixels.
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+**Fields:**\
+`red`, `green`, `blue`, `alpha`: Each channel is between zero and one.
+
+```c
+typedef struct LUMRDLIB_COLOR {
+    CATALYST_SINGLE red;
+    CATALYST_SINGLE green;
+    CATALYST_SINGLE blue;
+    CATALYST_SINGLE alpha;
+} LUMRDLIB_COLOR;
+```
+
+**C++:** `RENDER_COLOR`.
 
 ### LUMRDLIB_TARGET
 
@@ -73,6 +93,97 @@ typedef CATALYST_RESULT (*LUMRDLIB_PRESENT)(void* context, const LUMRDLIB_TARGET
 **C++:** `RENDER_PRESENT`.
 
 ## Functions
+
+### lumrd_pixel_from_hex
+
+Read six or eight ASCII hex digits, case-insensitive, with an optional leading `#`; channel order is RGB or RGBA, with alpha 255 when omitted. The caller supplies readable, terminated UTF-8 and a writable pixel. Failure leaves the pixel unchanged. No allocation, prefix `0x`, or surrounding whitespace.
+
+```c
+CATALYST_RESULT lumrd_pixel_from_hex(CATALYST_UTF8 hex, LUMRDLIB_PIXEL* pixel);
+```
+
+**Context:** `0x03`\
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| `0x83030100` | `ERROR_MALFORMED_INPUT` | Wrong number of color digits | — |
+| `0xSS0302DD` | CATCVLIB status | Decode digits | CATCVLIB detail |
+| `0x00030300` | `SUCCESS` | Write pixel | — |
+
+**C++:** `render_pixel_from_hex`.
+
+### lumrd_pixel_from_packed
+
+Interpret `value` as `0xRRGGBBAA` when `include_alpha` is true; otherwise use the low 24 bits as `0xRRGGBB` and set alpha to 255. Numeric significance is independent of byte order.
+
+<span data-heading-badge="CATALYST_SUPPORTS_32BIT" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_32BIT to be 1"></span>
+
+```c
+LUMRDLIB_PIXEL lumrd_pixel_from_packed(CATALYST_UINT value, CATALYST_BOOL include_alpha);
+```
+
+**C++:** `render_pixel_from_packed`.
+
+### lumrd_pixel_lerp
+
+Interpolate each corresponding byte channel independently, including alpha. Clamp a non-NaN fraction to [0, 1] and truncate each computed channel toward zero. This is straight channel interpolation, not source-over composition.
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+```c
+LUMRDLIB_PIXEL lumrd_pixel_lerp(LUMRDLIB_PIXEL first, LUMRDLIB_PIXEL second, CATALYST_SINGLE fraction);
+```
+
+**C++:** `render_pixel_lerp`.
+
+### lumrd_color_rgba
+
+Clamp each non-NaN input channel independently to [0, 1].
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+```c
+LUMRDLIB_COLOR lumrd_color_rgba(CATALYST_SINGLE red, CATALYST_SINGLE green, CATALYST_SINGLE blue, CATALYST_SINGLE alpha);
+```
+
+**C++:** `render_color_rgba`.
+
+### lumrd_color_from_pixel
+
+Divide each byte channel by 255 in the supported single-precision representation. For normalized hexadecimal input, parse a byte pixel first and convert it here.
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+```c
+LUMRDLIB_COLOR lumrd_color_from_pixel(LUMRDLIB_PIXEL pixel);
+```
+
+**C++:** `render_color_from_pixel`.
+
+### lumrd_color_to_pixel
+
+Multiply each normalized [0, 1] channel by 255 in the single-precision representation, then round to the closest byte. Exactly halfway values use the even byte.
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+```c
+LUMRDLIB_PIXEL lumrd_color_to_pixel(LUMRDLIB_COLOR color);
+```
+
+**C++:** `render_color_to_pixel`.
+
+### lumrd_color_lerp
+
+Interpolate normalized channels independently. Clamp a non-NaN fraction to [0, 1], returning the exact first or second color at its respective endpoint.
+
+<span data-heading-badge="CATALYST_SUPPORTS_SINGLE" data-heading-badge-background="#b4232c" data-heading-badge-color="#ffffff" title="Requires CATALYST_SUPPORTS_SINGLE to be 1"></span>
+
+```c
+LUMRDLIB_COLOR lumrd_color_lerp(LUMRDLIB_COLOR first, LUMRDLIB_COLOR second, CATALYST_SINGLE fraction);
+```
+
+**C++:** `render_color_lerp`.
 
 ### lumrd_target_init
 
