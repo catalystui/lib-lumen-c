@@ -54,6 +54,8 @@ typedef struct LUMGLLIB_RENDERER {
     CATALYST_UINT target_fps;
     CATALYST_BOOL viewport_set;
     CATALYST_BOOL presented;
+    CATALYST_BOOL vsync_requested;
+    CATALYST_BOOL vsync_enabled;
     CATALYST_ULONG last_tick;
     CATALYST_ULONG tick_frequency;
     CATALYST_ULONG elapsed_ticks;
@@ -63,8 +65,11 @@ typedef struct LUMGLLIB_RENDERER {
     CATALYST_NUINT next_sample;
 } LUMGLLIB_RENDERER;
 
-/** Initialize a renderer bound to a surface supplied by the caller. */
+/** Initialize a renderer with an optional surface supplied by the caller. */
 void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface, const LUMGLLIB_CALLBACKS* callbacks);
+
+/** Replace or detach the renderer's borrowed surface on its rendering thread. */
+CATALYST_RESULT lumgl_renderer_set_surface(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface);
 
 /** Bind fresh caller-owned layer storage and an optional diagnostic callback. */
 void lumgl_renderer_reserve_layers(LUMGLLIB_RENDERER* renderer, LUMGLLIB_LAYER* storage, CATALYST_NUINT capacity, LUMGLLIB_LAYER_ERROR on_error, void* error_context);
@@ -78,7 +83,7 @@ CATALYST_BOOL lumgl_renderer_unregister_layer(LUMGLLIB_RENDERER* renderer, const
 /** Clear the current framebuffer using the borrowed LUMRDLIB_PIXEL supplied as context. */
 CATALYST_RESULT lumgl_layer_draw_clear_color(void* context, CATALYST_UINT width, CATALYST_UINT height);
 
-/** Request that the bound surface enable or disable vertical synchronization. */
+/** Set the requested vertical synchronization mode. */
 CATALYST_RESULT lumgl_renderer_set_vsync(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled);
 
 /** Set a software frame cap in whole frames per second, or zero for uncapped rendering. */
@@ -89,6 +94,12 @@ CATALYST_UINT lumgl_renderer_get_measured_fps(const LUMGLLIB_RENDERER* renderer)
 
 /** Clear, draw, and present one frame if the current surface and cadence permit. */
 CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color);
+
+/** Render and present one frame without waiting for the current software cadence. */
+CATALYST_RESULT lumgl_renderer_render(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color);
+
+/** Clear color and optionally depth, then present without drawing registered layers. */
+CATALYST_RESULT lumgl_renderer_clear(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color, CATALYST_BOOL depth);
 
 #ifdef __cplusplus
 }

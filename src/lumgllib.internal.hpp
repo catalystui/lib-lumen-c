@@ -16,7 +16,7 @@ enum {
 };
 
 void lumgl_native_set_viewport(UINT width, UINT height);
-void lumgl_native_clear_color(RENDER_PIXEL color);
+void lumgl_native_clear(RENDER_PIXEL color, BOOL depth);
 UINT lumgl_native_get_error();
 
 }

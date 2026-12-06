@@ -25,9 +25,14 @@ typedef ::LUMGLLIB_CALLBACKS OPENGL_CALLBACKS;
 /** Stores a caller-owned renderer without owning any surface or GL resources. */
 typedef ::LUMGLLIB_RENDERER OPENGL_RENDERER;
 
-/** Initialize a renderer bound to a surface supplied by the caller. */
+/** Initialize a renderer with an optional surface supplied by the caller. */
 inline void gl_renderer_init(OPENGL_RENDERER* renderer, const OPENGL_SURFACE* surface, const OPENGL_CALLBACKS* callbacks) {
     ::lumgl_renderer_init(renderer, surface, callbacks);
+}
+
+/** Replace or detach the renderer's borrowed surface on its rendering thread. */
+inline RESULT gl_renderer_set_surface(OPENGL_RENDERER* renderer, const OPENGL_SURFACE* surface) {
+    return ::lumgl_renderer_set_surface(renderer, surface);
 }
 
 /** Bind fresh caller-owned layer storage and an optional diagnostic callback. */
@@ -50,7 +55,7 @@ inline RESULT gl_layer_draw_clear_color(void* context, UINT width, UINT height) 
     return ::lumgl_layer_draw_clear_color(context, width, height);
 }
 
-/** Request that the bound surface enable or disable vertical synchronization. */
+/** Set the requested vertical synchronization mode. */
 inline RESULT gl_renderer_set_vsync(OPENGL_RENDERER* renderer, BOOL enabled) {
     return ::lumgl_renderer_set_vsync(renderer, enabled);
 }
@@ -68,6 +73,16 @@ inline UINT gl_renderer_get_measured_fps(const OPENGL_RENDERER* renderer) {
 /** Clear, draw, and present one frame if the current surface and cadence permit. */
 inline RESULT gl_renderer_step(OPENGL_RENDERER* renderer, RENDER_PIXEL color) {
     return ::lumgl_renderer_step(renderer, color);
+}
+
+/** Render and present one frame without waiting for the current software cadence. */
+inline RESULT gl_renderer_render(OPENGL_RENDERER* renderer, RENDER_PIXEL color) {
+    return ::lumgl_renderer_render(renderer, color);
+}
+
+/** Clear color and optionally depth, then present without drawing registered layers. */
+inline RESULT gl_renderer_clear(OPENGL_RENDERER* renderer, RENDER_PIXEL color, BOOL depth) {
+    return ::lumgl_renderer_clear(renderer, color, depth);
 }
 
 }

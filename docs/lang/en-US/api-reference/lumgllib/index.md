@@ -10,7 +10,7 @@
 
 Build with `CATALYST_LUMEN_BUILD_OPENGL=ON` on Linux x64 and macOS arm64 and link `Catalyst::lumgllib_static` or `Catalyst::lumgllib_shared`. The selected target defines `LUMGLLIB_AVAILABLE=1`. The header also requires Core's 32- and 64-bit representations. The software pixel target is independent; enabling OpenGL does not change its behavior. macOS uses the deprecated system OpenGL framework from the Apple SDK. No XQuartz or external OpenGL package is required on macOS.
 
-Keep the rendering context, thread, and window lifetime in the surface connector. Use one renderer per context. Keep its borrowed contexts alive and invoke it on the native owning thread; the renderer does not allocate, create native windows, own GL handles, or synchronize threads. The host drives repeated render steps and pumps native events. The frame clears its color buffer before optional externally supplied drawing. Install a bounded layer registry to draw layers in registration order after the legacy aggregate draw hook.
+Keep the rendering context, thread, and window lifetime in the surface connector. Keep a renderer on its owning render thread when replacing a target; a surface always owns the actual context. Keep its borrowed contexts alive and invoke it on the native owning thread; the renderer does not allocate, create native windows, own GL handles, or synchronize threads. The host drives repeated render steps and pumps native events. The frame clears its color buffer before optional externally supplied drawing. Install a bounded layer registry to draw layers in registration order after the legacy aggregate draw hook.
 
 Native GL error details are 1 (invalid enum), 2 (invalid value), 3 (invalid operation), 4 (out of memory), 5 (invalid framebuffer operation), 6 (context lost), or 0 (another GL error). A callback Result propagates its status and detail at the identified stage, except `ERROR_INVALID_ARGUMENT` becomes `ERROR_DEPENDENCY_FAILURE` with detail `0x81` to avoid misreporting the renderer's own argument index.
 
@@ -18,7 +18,7 @@ Native GL error details are 1 (invalid enum), 2 (invalid value), 3 (invalid oper
 
 - **Macros:** [`LUMGLLIB_AVAILABLE`](#lumgllib_available), [`LUMGLLIB_SAMPLE_COUNT`](#lumgllib_sample_count)
 - **Types:** [`LUMGLLIB_SURFACE`](#lumgllib_surface), [`LUMGLLIB_FRAME_CALLBACK`](#lumgllib_frame_callback), [`LUMGLLIB_LAYER`](#lumgllib_layer), [`LUMGLLIB_LAYER_ERROR`](#lumgllib_layer_error), [`LUMGLLIB_CALLBACKS`](#lumgllib_callbacks), [`LUMGLLIB_RENDERER`](#lumgllib_renderer)
-- **Functions:** [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_step`](#lumgl_renderer_step)
+- **Functions:** [`lumgl_renderer_init`](#lumgl_renderer_init), [`lumgl_renderer_set_surface`](#lumgl_renderer_set_surface), [`lumgl_renderer_reserve_layers`](#lumgl_renderer_reserve_layers), [`lumgl_renderer_register_layer`](#lumgl_renderer_register_layer), [`lumgl_renderer_unregister_layer`](#lumgl_renderer_unregister_layer), [`lumgl_layer_draw_clear_color`](#lumgl_layer_draw_clear_color), [`lumgl_renderer_set_vsync`](#lumgl_renderer_set_vsync), [`lumgl_renderer_set_target_fps`](#lumgl_renderer_set_target_fps), [`lumgl_renderer_get_measured_fps`](#lumgl_renderer_get_measured_fps), [`lumgl_renderer_step`](#lumgl_renderer_step), [`lumgl_renderer_render`](#lumgl_renderer_render), [`lumgl_renderer_clear`](#lumgl_renderer_clear)
 
 ## Macros
 
@@ -125,7 +125,8 @@ A non-owning, caller-stored renderer. Do not modify its public state directly af
 `layer_error`, `layer_error_context`: Optional diagnostic observer and its borrowed context.\
 `width`, `height`, `viewport_set`: Last successfully applied viewport and whether it has been set.\
 `target_fps`: Current optional software cap; zero is uncapped.\
-`presented`: Whether the surface has reported exact success presenting at least once.\
+`presented`: Whether the current surface has reported an exact successful presentation.\
+`vsync_requested`, `vsync_enabled`: Whether to apply a caller-selected swap interval when binding a replacement, and its requested value.\
 `last_tick`, `tick_frequency`: Most recent timed frame's start and clock frequency, or zero frequency before any timed frame.\
 `elapsed_ticks`: Most recent interval between successful frame starts, or zero before a usable interval.\
 `wait_ticks`: Remaining timer ticks on a pacing no-op; zero otherwise.\
@@ -145,6 +146,8 @@ typedef struct LUMGLLIB_RENDERER {
     CATALYST_UINT target_fps;
     CATALYST_BOOL viewport_set;
     CATALYST_BOOL presented;
+    CATALYST_BOOL vsync_requested;
+    CATALYST_BOOL vsync_enabled;
     CATALYST_ULONG last_tick;
     CATALYST_ULONG tick_frequency;
     CATALYST_ULONG elapsed_ticks;
@@ -165,14 +168,43 @@ typedef struct LUMGLLIB_RENDERER {
 void lumgl_renderer_init(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface, const LUMGLLIB_CALLBACKS* callbacks);
 ```
 
-Copy the surface and hook tables, making the renderer uncapped and resetting viewport, first-frame, and timing state. The initialization makes no native calls and can replace a previous binding whose callbacks have finished. Lumen owns no resources requiring destruction.
+Copy the optional surface and hook tables, making the renderer uncapped and initially leaving the swap interval unspecified and resetting viewport, first-frame, and timing state. The initialization makes no native calls and can replace a previous binding whose callbacks have finished. Lumen owns no resources requiring destruction.
 
 **Parameters:**\
 `renderer`: Writable object separate from the input tables.\
-`surface`: Readable table with all required callbacks initialized.\
+`surface`: Readable table with all required callbacks initialized, or null to begin detached.\
 `callbacks`: Readable table with absent hooks set to null.
 
 **C++:** `gl_renderer_init`.
+
+### lumgl_renderer_set_surface
+
+```c
+CATALYST_RESULT lumgl_renderer_set_surface(LUMGLLIB_RENDERER* renderer, const LUMGLLIB_SURFACE* surface);
+```
+
+Copy a replacement surface, or detach when `surface` is null. Call on the render thread, outside frame and layer callbacks. A successful change resets viewport, the first-presentation hook, and timing history without discarding registered layers or the requested frame cap or swap interval. Explicit detach does not invoke surface callbacks. Lumen does not release the old surface or acquire a native loan for the new one; the caller is responsible for their native lifetimes and must permit the replacement's synchronous `make_current` callback to bind on this thread. Reusing a layer requires the layer's resources to be valid in the replacement context. Tables with identical callbacks and context are a no-op; detach explicitly before reattaching the same table as a new logical target.
+
+Failure leaves the prior renderer binding and state unchanged; the replacement's callback may already have changed the thread's current native context. Subsequent operations call the active surface's `make_current` before GL work. Surface implementations which rely on an external native binding must restore it before resuming the old target.
+
+**Parameters:**\
+`renderer`: Initialized renderer.\
+`surface`: Readable replacement dispatch table with all required callbacks, or null to detach.
+
+**Context:** `0x06`\
+**Results:**
+
+| Result | Status | Operation | Detail |
+| --- | --- | --- | --- |
+| Already detached | `SUCCESS_NOOP` | `0x01` | 0 |
+| Detached | `SUCCESS` | `0x02` | 0 |
+| Same surface | `SUCCESS_NOOP` | `0x03` | 0 |
+| Nonzero frame cap with no replacement clock | `ERROR_SYSTEM_NOT_SUPPORTED` | `0x04` | 0 |
+| Replacement bind failed | Callback status | `0x05` | Callback detail |
+| Replacement swap interval failed | Callback status | `0x06` | Callback detail |
+| Replacement active | `SUCCESS` | `0x07` | 0 |
+
+**C++:** `gl_renderer_set_surface`.
 
 ### lumgl_renderer_reserve_layers
 
@@ -258,6 +290,8 @@ Replace the current framebuffer's visible color using the pixel supplied as cont
 
 ### lumgl_renderer_set_vsync
 
+A successful request is retained when replacing the surface. When detached, it is recorded without any native call (`SUCCESS`, context `0x01`, operation `0x03`).
+
 ```c
 CATALYST_RESULT lumgl_renderer_set_vsync(LUMGLLIB_RENDERER* renderer, CATALYST_BOOL enabled);
 ```
@@ -281,6 +315,8 @@ Make the bound context current and request a swap interval. Software pacing is i
 **C++:** `gl_renderer_set_vsync`.
 
 ### lumgl_renderer_set_target_fps
+
+A positive cap can be set while detached; a replacement surface must supply a clock while this cap is set.
 
 ```c
 CATALYST_RESULT lumgl_renderer_set_target_fps(LUMGLLIB_RENDERER* renderer, CATALYST_UINT frames_per_second);
@@ -317,6 +353,8 @@ Estimate frame cadence from up to 24 intervals among successfully presented fram
 **C++:** `gl_renderer_get_measured_fps`.
 
 ### lumgl_renderer_step
+
+While detached, returns `SUCCESS_NOOP` (operation `0x16`) without calling a surface or a hook.
 
 ```c
 CATALYST_RESULT lumgl_renderer_step(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color);
@@ -357,3 +395,27 @@ Sample time if available. Return without binding or drawing when the software ca
 | `0x41031500` | `WARNING_PARTIAL` | Present despite recovered registered-layer issues | — |
 
 **C++:** `gl_renderer_step`.
+
+### lumgl_renderer_render
+
+```c
+CATALYST_RESULT lumgl_renderer_render(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color);
+```
+
+Explicitly render and present a frame using the same stage order, drawing, diagnostics, and timing history as [`lumgl_renderer_step`](#lumgl_renderer_step), but do not wait for the current software cap. This does not change the requested cap. Use the same renderer and color preconditions. A detached or zero-area target is a successful no-op, and an unsuccessful presentation is not recorded.
+
+**Context:** `0x07`. Operation and detail meanings are the same as for [`lumgl_renderer_step`](#lumgl_renderer_step), except paced operation `0x03` is not reached.
+
+**C++:** `gl_renderer_render`.
+
+### lumgl_renderer_clear
+
+```c
+CATALYST_RESULT lumgl_renderer_clear(LUMGLLIB_RENDERER* renderer, LUMRDLIB_PIXEL color, CATALYST_BOOL depth);
+```
+
+Explicitly clear and present one frame without the software cap, the aggregate draw callback, or registered layers. This calls the same frame-start, first-presentation, and frame-end hooks as a successful normal frame. Color is always cleared. When `depth` is true, clear the depth buffer to the current GL clear value; the caller must supply a suitable depth attachment and preserve the write mask. Call on the owning render thread with an initialized renderer. Detached and zero-area targets are successful no-ops.
+
+**Context:** `0x08`. Reachable operation and detail meanings are the same as for [`lumgl_renderer_step`](#lumgl_renderer_step).
+
+**C++:** `gl_renderer_clear`.
